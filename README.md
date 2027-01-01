@@ -1,5 +1,7 @@
 # CampusBook
 
+[![CampusBook Backend CI](https://github.com/hoangdang2004/campus-book/actions/workflows/backend-ci.yml/badge.svg?branch=main)](https://github.com/hoangdang2004/campus-book/actions/workflows/backend-ci.yml)
+
 CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình và sách học thuật đã qua sử dụng. Mục tiêu là giúp người mua tìm đúng sách theo trường, ngành, môn học và ngân sách.
 
 ## Trạng thái dự án
@@ -193,6 +195,23 @@ Chạy `./mvnw clean verify` để kiểm thử và đóng gói. Các ca JPA và
 ### Kiểm tra ứng dụng
 
 Chờ log xuất hiện `Tomcat started on port 8080` và `Started CampusBookApplication`. Mở `http://localhost:8080/` trong trình duyệt. HTTP 404 là kết quả dự kiến vì chưa có controller cho đường dẫn `/`. Nhấn `Ctrl+C` để dừng trước khi chạy lệnh khác trong cùng cửa sổ.
+
+## Tích hợp liên tục cho backend
+
+GitHub Actions tự động biên dịch, kiểm thử và đóng gói backend khi có push lên `main` hoặc khi mở, cập nhật mã hay mở lại pull request vào `main`. Quy trình CI này chưa triển khai ứng dụng.
+
+Mỗi job dùng Ubuntu, Temurin JDK 21 và PostgreSQL 17 riêng, không đọc `.env` hay dùng volume Compose trên máy cá nhân. Sau khi PostgreSQL sẵn sàng, Maven Wrapper chạy kiểm thử với Flyway và Hibernate `ddl-auto=validate`.
+
+Để kiểm tra tương đương từ thư mục gốc, chọn JDK 21 và xuất `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` cho một database PostgreSQL 17 **riêng dành cho kiểm thử**. Tài khoản cần quyền tạo đối tượng trong `public`, tạo và xóa schema của mình. Flyway có thể thay đổi lược đồ nên tránh dùng database chứa dữ liệu cá nhân.
+
+```sh
+cd backend
+./mvnw -B -ntp clean verify
+```
+
+- **Chạy thủ công** — Mở [Actions → CampusBook Backend CI](https://github.com/hoangdang2004/campus-book/actions/workflows/backend-ci.yml), chọn **Run workflow**, chọn nhánh rồi xác nhận.
+- **Đọc kết quả** — Mở lượt chạy theo commit, xem **Summary** và job **Build and Test Backend**. Khi có lỗi, mở bước đỏ đầu tiên. Kiểm tra log dịch vụ nếu PostgreSQL chưa sẵn sàng. Với Maven, tìm `[ERROR]`, tên test và `Caused by` để phân biệt lỗi biên dịch, migration, ánh xạ hoặc assertion.
+- **Tải báo cáo** — Trong **Summary → Artifacts**, tải `backend-test-reports` trong 7 ngày và mở tệp TXT hoặc XML của lớp bị lỗi. CI lưu cả báo cáo khi test thất bại. Nếu build dừng trước khi Maven tạo báo cáo, xem log của bước lỗi.
 
 ## Đóng gói và chạy JAR
 
