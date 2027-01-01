@@ -1,0 +1,34 @@
+# Maven
+target/
+pom.xml.versionsBackup
+release.properties
+*.tmp
+
+# IntelliJ IDEA và Eclipse
+.idea/
+*.iml
+*.iws
+*.ipr
+.classpath
+.project
+.settings/
+
+# Giữ lại cấu hình VS Code dùng chung
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/*.code-snippets
+
+# macOS và Windows
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+
+# Cấu hình cục bộ và nhật ký
+.env
+.env.*
+!.env.example
+*.log
+logs/
