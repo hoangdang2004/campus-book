@@ -7,6 +7,9 @@ spring:
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     hikari:
+      # Tránh đưa giá trị băm của dòng vi phạm vào thông báo lỗi JDBC.
+      data-source-properties:
+        logServerErrorDetail: false
       connection-init-sql: SET TIME ZONE 'UTC'
 
   jpa:

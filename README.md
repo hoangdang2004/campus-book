@@ -4,7 +4,7 @@ CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình 
 
 ## Trạng thái dự án
 
-Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Flyway tạo lược đồ tài khoản, vai trò và hai bảng học vụ. Kiểm thử tích hợp chạy trên PostgreSQL thật. Các mô-đun nghiệp vụ sẽ nằm dưới `com.campusbook` trong cùng một JAR theo kiến trúc Modular Monolith. Chưa có entity, API, đăng nhập, đăng bán, tìm sách hay đặt mua.
+Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Hai mô-đun `user` và `auth` trong cùng một JAR đã có ánh xạ JPA cho tài khoản, vai trò và phiên làm mới. Kiểm thử tích hợp chạy trên PostgreSQL thật. API, đăng nhập, cấp token và xoay vòng phiên thuộc các bước tiếp theo.
 
 ## Công nghệ sử dụng
 
@@ -23,12 +23,20 @@ CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình 
 │   ├── mvnw.cmd
 │   ├── pom.xml
 │   └── src/
-│       ├── main/java/com/campusbook/CampusBookApplication.java
+│       ├── main/java/com/campusbook/
+│       │   ├── CampusBookApplication.java
+│       │   ├── user/
+│       │   └── auth/
 │       ├── main/resources/application.yml
-│       ├── main/resources/db/migration/V1__create_account_and_role_tables.sql
+│       ├── main/resources/db/migration/
+│       │   ├── V1__create_account_and_role_tables.sql
+│       │   └── V2__create_refresh_tokens.sql
 │       └── test/java/com/campusbook/
 │           ├── CampusBookApplicationTests.java
-│           └── DatabaseIntegrationTests.java
+│           ├── DatabaseIntegrationTests.java
+│           ├── MigrationIntegrationTests.java
+│           ├── user/AccountIntegrationTests.java
+│           └── auth/RefreshTokenIntegrationTests.java
 └── docs/
     ├── requirements.md
     ├── architecture.md
@@ -168,7 +176,7 @@ Hai cách trên chỉ đọc bốn khóa của mẫu, không thực thi nội du
 
 ### 5. Chạy kiểm thử và khởi động
 
-PostgreSQL phải ở trạng thái `healthy` và tài khoản phải có quyền tạo bảng. Cả kiểm thử và khởi động đều chạy Flyway. Chỉ dùng database dành riêng cho dự án. Nếu thấy bảng lạ, dừng và xác minh trước. Xem các lệnh SQL bên dưới để kiểm tra.
+PostgreSQL phải ở trạng thái `healthy`. Dùng database kiểm thử riêng, trống hoặc đã có V1, với quyền tạo schema và bảng. Cả kiểm thử và khởi động đều chạy Flyway. Nếu thấy bảng lạ, dừng và xác minh trước. Xem các lệnh SQL bên dưới để kiểm tra.
 
 ```sh
 ./mvnw clean test
@@ -180,7 +188,7 @@ PostgreSQL phải ở trạng thái `healthy` và tài khoản phải có quyề
 .\mvnw.cmd spring-boot:run
 ```
 
-Nếu chạy test trước, V1 được áp dụng ngay trong lần test đầu tiên. Để quan sát V1 khi khởi động, dùng database mới trống, chạy ứng dụng hai lần, dừng bằng `Ctrl+C` sau mỗi lần rồi chạy test.
+Chạy `./mvnw clean verify` để kiểm thử và đóng gói. Các ca JPA và SQL kiểm tra vai trò, email, phiên và ràng buộc trong từng giao dịch có rollback. `MigrationIntegrationTests` tạo schema ngẫu nhiên cho từng kịch bản, thử từ schema trống hoặc V1 có dữ liệu, khởi động lại ứng dụng rồi xóa đúng schema vừa tạo. Lịch sử Flyway trong `public` vẫn được giữ lại.
 
 ### Kiểm tra ứng dụng
 
@@ -221,12 +229,17 @@ Flyway chạy SQL từ `backend/src/main/resources/db/migration/` trước khi H
 - `universities` và `majors` cung cấp khóa ngoại cho hồ sơ. Mỗi ngành thuộc một trường. Trigger chặn đổi trường hoặc mã ngành.
 - `users` lưu email đã chuẩn hóa bằng `lower(btrim(...))`, giá trị băm mật khẩu, tên hiển thị, hồ sơ và trạng thái. Khi có ngành phải có trường. Service sau này kiểm tra ngành thuộc đúng trường, định dạng email, tạo BCrypt và cập nhật `updated_at`. Cột `email_verified_at` dành cho bản 1.1.
 - `roles` có sẵn `USER` và `ADMIN`. Tra theo mã, không giả định ID. `user_roles` dùng khóa ghép để tránh gán trùng. V1 không tạo tài khoản.
+- V2 tạo `refresh_tokens`. Mỗi phiên lưu ID chủ phiên và giá trị băm SHA-256 dạng `BYTEA` duy nhất, dài 32 byte. Bên gọi truyền giá trị đã băm cho `RefreshToken`. Hai chỉ mục riêng trên `user_id` và `expires_at` hỗ trợ tra theo tài khoản và dọn phiên hết hạn.
 
-Flyway ghi phiên bản, thời điểm và checksum trong `flyway_schema_history`. Lần sau Flyway đối chiếu checksum và bỏ qua phiên bản đã áp dụng. Giữ nguyên migration đã chia sẻ. Thêm tệp mới như `V2__add_subjects.sql`, `V3__add_categories.sql` cho thay đổi tiếp theo.
+Flyway ghi phiên bản, thời điểm và checksum trong `flyway_schema_history`. Lần sau Flyway đối chiếu checksum và bỏ qua phiên bản đã áp dụng. Giữ nguyên migration đã chia sẻ. Thay đổi tiếp theo dùng migration mới từ V3.
+
+### Ranh giới tài khoản và phiên
+
+`user` quản lý `User`, `Role` và `UserRole`. Entity liên kết lưu cả thời điểm cấp quyền. `user.AccountAccess` tra email bằng `lower(trim(:email))` tương đương `lower(btrim(...))` trên PostgreSQL. Cột `users.email` giữ nguyên để dùng chỉ mục duy nhất. Giao dịch đọc trả về ID, trạng thái hoạt động và tập mã quyền bất biến. `auth` quản lý `RefreshToken` và chỉ tham chiếu tài khoản qua `user_id`. Xem [kiến trúc §6](docs/architecture.md#s6) và [thiết kế dữ liệu §9.2](docs/database.md#s9).
 
 ### Hibernate schema validation
 
-Spring Data JPA cung cấp cơ chế repository. Hibernate chỉ đối chiếu ánh xạ entity với lược đồ khi `ddl-auto=validate`. Hiện chưa có entity nên kiểm thử dùng JDBC để kiểm tra bảng, khóa, lịch sử và vai trò. Flyway quản lý DDL. Các kết nối từ HikariCP dùng UTC.
+Spring Data JPA cung cấp cơ chế repository. Hibernate chỉ đối chiếu ánh xạ entity với lược đồ khi `ddl-auto=validate`. Kiểm thử JDBC kiểm tra thêm các khóa, chỉ mục và ràng buộc. Flyway quản lý DDL. Các kết nối từ HikariCP dùng UTC. Cấu hình JDBC `logServerErrorDetail=false` ẩn chi tiết dòng vi phạm trong thông báo lỗi để tránh lộ giá trị băm.
 
 ## Vận hành PostgreSQL
 
@@ -266,14 +279,14 @@ SELECT current_user;
 
 ### Kiểm tra lịch sử migration
 
-Trong `psql` sau khi ứng dụng hoặc kiểm thử khởi động, đối chiếu hai lần chạy. Số bản ghi V1 thành công phải là 1.
+Trong `psql` sau khi ứng dụng hoặc kiểm thử khởi động, đối chiếu hai lần chạy. V1 và V2 mỗi phiên bản có đúng một dòng thành công, checksum và thời điểm cài đặt giữ nguyên.
 
 ```sql
-SELECT installed_rank, version, description, success
+SELECT installed_rank, version, description, checksum, installed_on, success
 FROM flyway_schema_history
 ORDER BY installed_rank;
 
-SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success;
+SELECT version, count(*), bool_and(success) FROM flyway_schema_history GROUP BY version;
 ```
 
 ### Kiểm tra danh sách bảng
@@ -284,7 +297,7 @@ WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
 ORDER BY table_name;
 ```
 
-Sau V1 có năm bảng trên cùng `flyway_schema_history`. Thoát bằng `\q`.
+Sau V2 có sáu bảng nghiệp vụ (gồm `refresh_tokens`) cùng `flyway_schema_history`. Thoát bằng `\q`.
 
 ### Thông tin kết nối cho backend
 
