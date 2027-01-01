@@ -2,13 +2,15 @@
 
 CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình và sách học thuật đã qua sử dụng. Mục tiêu là giúp người mua tìm đúng sách theo trường, ngành, môn học và ngân sách.
 
-## Trạng thái phát triển
+## Trạng thái dự án
 
-- **Đã hoàn thành** — Đặc tả MVP, thiết kế kiến trúc và thiết kế cơ sở dữ liệu.
-- **Đã triển khai** — Nền tảng backend Spring Boot, máy chủ Tomcat nhúng và kiểm thử khởi tạo Spring context. PostgreSQL cục bộ chạy riêng bằng Docker Compose. Chưa có API nghiệp vụ.
-- **Dự kiến** — Kết nối Spring Boot với PostgreSQL, Spring Data JPA và Flyway, sau đó phát triển xác thực với Spring Security, đăng bán, tìm sách và đặt mua.
+Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Flyway tạo lược đồ tài khoản, vai trò và hai bảng học vụ. Kiểm thử tích hợp chạy trên PostgreSQL thật. Các mô-đun nghiệp vụ sẽ nằm dưới `com.campusbook` trong cùng một JAR theo kiến trúc Modular Monolith. Chưa có entity, API, đăng nhập, đăng bán, tìm sách hay đặt mua.
 
-Backend dùng Java 21, Spring Boot 4.2.1, Spring Web MVC, Jakarta Bean Validation và Spring Boot Test với JUnit Jupiter. Maven Wrapper 3.3.4 tải Maven 3.10.2. Theo kiến trúc Modular Monolith, các mô-đun sẽ nằm dưới package `com.campusbook` và được đóng gói trong cùng một JAR.
+## Công nghệ sử dụng
+
+- Java 21 (đã thử với Temurin 21.0.13.1), Spring Boot 4.2.1, Spring Web MVC, Tomcat nhúng, Jakarta Bean Validation, Spring Boot Test và JUnit Jupiter.
+- Maven Wrapper 3.3.4 tải Apache Maven 3.10.2.
+- PostgreSQL 17.12, PostgreSQL JDBC 42.7.15, HikariCP 7.1.0, Spring Data JPA 4.2.1, Hibernate ORM 7.4.18.Final và Flyway 12.11.0.
 
 ```text
 .
@@ -23,43 +25,162 @@ Backend dùng Java 21, Spring Boot 4.2.1, Spring Web MVC, Jakarta Bean Validatio
 │   └── src/
 │       ├── main/java/com/campusbook/CampusBookApplication.java
 │       ├── main/resources/application.yml
-│       └── test/java/com/campusbook/CampusBookApplicationTests.java
+│       ├── main/resources/db/migration/V1__create_account_and_role_tables.sql
+│       └── test/java/com/campusbook/
+│           ├── CampusBookApplicationTests.java
+│           └── DatabaseIntegrationTests.java
 └── docs/
     ├── requirements.md
     ├── architecture.md
     └── database.md
 ```
 
-## Môi trường
+## Yêu cầu môi trường
 
-Cần JDK 21 và Internet trong lần đầu tải Maven, plugin và thư viện. Ở bước khởi tạo (#4), bạn không cần cài Maven toàn hệ thống, PostgreSQL hay Docker.
+Cần Git, JDK 21, Docker Engine hoặc runtime tương thích, Docker CLI, Docker Compose V2 và Internet để tải image, Maven và các thư viện lần đầu. Dùng Wrapper trong dự án và `psql` trong image `postgres:17.12`. Không cần cài Maven hay PostgreSQL trên máy.
+
+## Trình tự chạy từ bản clone mới
+
+Mở Docker Desktop hoặc khởi động Docker Engine cục bộ. Nếu đã có bản clone, mở Terminal tại thư mục chứa `docker-compose.yml` và bỏ qua hai lệnh đầu.
 
 ```sh
-java -version
-javac -version
+git clone https://github.com/hoangdang2004/campus-book.git
+cd campus-book
 ```
 
-Cả hai lệnh phải báo phiên bản 21. Kiểm tra thêm phiên bản Java mà Wrapper sử dụng trong bước tiếp theo.
-
-## Chạy từ thư mục gốc
-
-### macOS và Linux
+### 1. Kiểm tra Docker
 
 ```sh
+docker --version
+docker compose version
+docker info
+```
+
+Hai lệnh đầu kiểm tra công cụ dòng lệnh. Khi daemon sẵn sàng, `docker info` hiển thị thông tin phần Server mà không báo lỗi kết nối. Kiểm tra `docker context ls` để chắc chắn đang dùng Docker cục bộ.
+
+### 2. Biến môi trường
+
+**Chỉ sao chép khi chưa có `.env`** để tránh ghi đè cấu hình hiện tại.
+
+macOS/Linux
+
+```sh
+if [ ! -e .env ]; then
+  (umask 077 && cp -n .env.example .env)
+fi
+```
+
+Windows PowerShell
+
+```powershell
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item .env.example .env
+}
+```
+
+Mở `.env` bằng trình soạn thảo và **thay mật khẩu mẫu trước khi khởi động**. Dùng mật khẩu hex ngẫu nhiên riêng cho máy này do trình quản lý mật khẩu sinh. Compose chỉ kiểm tra giá trị khác rỗng. Không commit `.env` hay chia sẻ đầu ra của `docker compose config` khi thiếu `--quiet`.
+
+| Biến | Mục đích | Giá trị mẫu | Bắt buộc | Khi thiếu |
+|---|---|---|---|---|
+| `POSTGRES_DB` | Cơ sở dữ liệu ban đầu | `campusbook` | Có | Compose báo lỗi |
+| `POSTGRES_USER` | Tài khoản quản trị ban đầu | `campusbook` | Có | Compose báo lỗi |
+| `POSTGRES_PASSWORD` | Mật khẩu tài khoản trên | `replace_with_your_local_password` | Có | Compose báo lỗi |
+| `POSTGRES_PORT` | Cổng trên máy phát triển | `5432` | Không | Dùng `5432` |
+| `POSTGRES_HOST` | Máy chủ JDBC | `127.0.0.1` | Không | Dùng `127.0.0.1` |
+| `SERVER_PORT` | Cổng HTTP | `8081` | Không | Dùng `8080` |
+
+Giữ bốn dòng của mẫu theo dạng `KEY=value` với xuống dòng LF, không dùng dấu nháy, khoảng trắng quanh dấu bằng, chú thích cuối dòng hay nội suy biến. Dùng chữ, số và dấu gạch dưới cho tên, mật khẩu ngẫu nhiên dạng hex và cổng dạng số. Bỏ hẳn biến tùy chọn nếu muốn dùng mặc định. Đặt hai biến cuối trực tiếp trong phiên Terminal khi cần.
+
+Compose thay `${...}` bằng giá trị từ shell hoặc `.env` trước khi tạo container. Biến trong shell được ưu tiên. Mục `environment` truyền ba biến khởi tạo vào container. Trong healthcheck, `$$` giữ lại một dấu `$` để shell trong container đọc đúng tên tài khoản và cơ sở dữ liệu khi chạy.
+
+### 3. Khởi động PostgreSQL
+
+Dùng Terminal riêng cho dự án. Trước khi chạy Compose, bỏ các giá trị cũ trong phiên này để cả Compose và backend dùng cùng tệp. Kiểm tra cả các biến `SPRING_DATASOURCE_*`, `SPRING_FLYWAY_*` và `COMPOSE_PROJECT_NAME` nếu đã đặt cấu hình riêng.
+
+```sh
+# macOS/Linux
+unset POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD POSTGRES_PORT POSTGRES_HOST
+```
+
+```powershell
+# Windows PowerShell
+Remove-Item Env:POSTGRES_DB, Env:POSTGRES_USER, Env:POSTGRES_PASSWORD, Env:POSTGRES_PORT, Env:POSTGRES_HOST -ErrorAction SilentlyContinue
+```
+
+Từ thư mục gốc, chạy lần lượt trên cả hai hệ điều hành. Dừng nếu một lệnh báo lỗi.
+
+```sh
+docker compose config --quiet
+docker compose up -d --wait postgres
+docker compose ps
+```
+
+Nếu kiểm tra cấu hình báo lỗi, sửa trước khi chạy tiếp. Lần đầu Docker tải image và tạo volume. Chờ dịch vụ `postgres` chuyển sang `Up ... (healthy)`.
+
+Tài khoản khởi tạo của image có quyền quản trị cục bộ. Khi triển khai cần tách quyền chạy migration và quyền ứng dụng, chỉ cấp quyền cần thiết. Không dùng thông tin đăng nhập triển khai để kiểm thử.
+
+### 4. Chọn Java và truyền biến cho backend
+
+Compose đọc `.env` cho tiến trình của nó. Maven và Java nhận biến từ Terminal cha. Dùng cùng cửa sổ cho các lệnh dưới đây và nạp lại sau khi sửa tệp. Bắt đầu với phiên sạch để tránh biến cũ ghi đè cấu hình Compose. Nếu đã ở `backend/`, bỏ qua `cd backend`.
+
+**macOS/Linux** — Thay đường dẫn mẫu bằng thư mục JDK 21 chứa `bin/java`. Trên macOS có thể dùng `export JAVA_HOME=$(/usr/libexec/java_home -v 21)` nếu JDK đã đăng ký.
+
+```sh
+export JAVA_HOME="/path/to/jdk-21"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+javac -version
 cd backend
-./mvnw --version
+unset POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD POSTGRES_PORT
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+    POSTGRES_DB=*|POSTGRES_USER=*|POSTGRES_PASSWORD=*|POSTGRES_PORT=*) export "$line" ;;
+  esac
+done < ../.env
+if [ -n "$POSTGRES_DB" ] && [ -n "$POSTGRES_USER" ] && [ -n "$POSTGRES_PASSWORD" ]; then
+  ./mvnw --version
+else
+  echo "Thiếu biến PostgreSQL. Dừng và kiểm tra ../.env." >&2
+fi
+```
+
+**Windows PowerShell** — Đã rà soát cú pháp, chưa chạy trên Windows. Thay đường dẫn JDK tương ứng.
+
+```powershell
+$env:JAVA_HOME = 'C:\path\to\jdk-21'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+java -version
+javac -version
+cd backend
+Remove-Item Env:POSTGRES_DB, Env:POSTGRES_USER, Env:POSTGRES_PASSWORD, Env:POSTGRES_PORT -ErrorAction SilentlyContinue
+Get-Content -LiteralPath ..\.env | ForEach-Object {
+    if ($_ -cmatch '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_PORT)=(.+)$') {
+        [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+    }
+}
+if (!$env:POSTGRES_DB -or !$env:POSTGRES_USER -or !$env:POSTGRES_PASSWORD) {
+    throw "Thiếu biến PostgreSQL. Dừng và kiểm tra ../.env."
+}
+.\mvnw.cmd --version
+```
+
+Hai cách trên chỉ đọc bốn khóa của mẫu, không thực thi nội dung tệp. Chỉ chuyển sang bước 5 khi Wrapper báo Java 21. Khi đổi `.env`, làm lại từ bước 3.
+
+### 5. Chạy kiểm thử và khởi động
+
+PostgreSQL phải ở trạng thái `healthy` và tài khoản phải có quyền tạo bảng. Cả kiểm thử và khởi động đều chạy Flyway. Chỉ dùng database dành riêng cho dự án. Nếu thấy bảng lạ, dừng và xác minh trước. Xem các lệnh SQL bên dưới để kiểm tra.
+
+```sh
 ./mvnw clean test
 ./mvnw spring-boot:run
 ```
 
-### Windows PowerShell
-
 ```powershell
-cd backend
-.\mvnw.cmd --version
 .\mvnw.cmd clean test
 .\mvnw.cmd spring-boot:run
 ```
+
+Nếu chạy test trước, V1 được áp dụng ngay trong lần test đầu tiên. Để quan sát V1 khi khởi động, dùng database mới trống, chạy ứng dụng hai lần, dừng bằng `Ctrl+C` sau mỗi lần rồi chạy test.
 
 ### Kiểm tra ứng dụng
 
@@ -93,6 +214,111 @@ $env:SERVER_PORT = "8081"
 
 Sau khi dừng ứng dụng, dùng `Remove-Item Env:SERVER_PORT` để bỏ giá trị đã đặt trong phiên PowerShell.
 
+## Flyway Migration
+
+Flyway chạy SQL từ `backend/src/main/resources/db/migration/` trước khi Hibernate khởi tạo. Tên `V1__create_account_and_role_tables.sql` gồm tiền tố V, số phiên bản, hai dấu gạch dưới và mô tả.
+
+- `universities` và `majors` cung cấp khóa ngoại cho hồ sơ. Mỗi ngành thuộc một trường. Trigger chặn đổi trường hoặc mã ngành.
+- `users` lưu email đã chuẩn hóa bằng `lower(btrim(...))`, giá trị băm mật khẩu, tên hiển thị, hồ sơ và trạng thái. Khi có ngành phải có trường. Service sau này kiểm tra ngành thuộc đúng trường, định dạng email, tạo BCrypt và cập nhật `updated_at`. Cột `email_verified_at` dành cho bản 1.1.
+- `roles` có sẵn `USER` và `ADMIN`. Tra theo mã, không giả định ID. `user_roles` dùng khóa ghép để tránh gán trùng. V1 không tạo tài khoản.
+
+Flyway ghi phiên bản, thời điểm và checksum trong `flyway_schema_history`. Lần sau Flyway đối chiếu checksum và bỏ qua phiên bản đã áp dụng. Giữ nguyên migration đã chia sẻ. Thêm tệp mới như `V2__add_subjects.sql`, `V3__add_categories.sql` cho thay đổi tiếp theo.
+
+### Hibernate schema validation
+
+Spring Data JPA cung cấp cơ chế repository. Hibernate chỉ đối chiếu ánh xạ entity với lược đồ khi `ddl-auto=validate`. Hiện chưa có entity nên kiểm thử dùng JDBC để kiểm tra bảng, khóa, lịch sử và vai trò. Flyway quản lý DDL. Các kết nối từ HikariCP dùng UTC.
+
+## Vận hành PostgreSQL
+
+Chạy lệnh Docker ở thư mục gốc trong Terminal khác.
+
+### Kiểm tra trạng thái
+
+```sh
+docker compose ps
+docker compose logs --tail=50 postgres
+```
+
+- **Running (Up)** — Tiến trình đang chạy, có thể vẫn đang khởi tạo.
+- **Starting** — Docker đang chờ kết quả kiểm tra ban đầu.
+- **Healthy** — `pg_isready` báo máy chủ nhận kết nối TCP tại `127.0.0.1:5432` trong container. Dùng TCP để tránh báo sẵn sàng khi máy chủ tạm chỉ mở Unix socket. Cần truy vấn riêng để xác minh đăng nhập.
+- **Unhealthy** — Nhiều lần kiểm tra thất bại liên tiếp. Xem log trước khi khởi động lại.
+- **Exited** — Container đã dừng. Dùng `docker compose ps -a` để xem cả container đã thoát.
+
+### Kiểm tra kết nối PostgreSQL bằng psql
+
+Trên macOS/Linux và PowerShell, chạy lệnh sau để dùng Unix socket trong container.
+
+```sh
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Trong `psql`, chạy từng dòng.
+
+```sql
+SELECT 1;
+SELECT version();
+SELECT current_database();
+SELECT current_user;
+```
+
+Để kiểm tra mật khẩu qua TCP, thêm `-h postgres -W` sau `psql` và nhập mật khẩu khi được hỏi.
+
+### Kiểm tra lịch sử migration
+
+Trong `psql` sau khi ứng dụng hoặc kiểm thử khởi động, đối chiếu hai lần chạy. Số bản ghi V1 thành công phải là 1.
+
+```sql
+SELECT installed_rank, version, description, success
+FROM flyway_schema_history
+ORDER BY installed_rank;
+
+SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success;
+```
+
+### Kiểm tra danh sách bảng
+
+```sql
+SELECT table_name FROM information_schema.tables
+WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+ORDER BY table_name;
+```
+
+Sau V1 có năm bảng trên cùng `flyway_schema_history`. Thoát bằng `\q`.
+
+### Thông tin kết nối cho backend
+
+Mẫu URL JDBC là `jdbc:postgresql://<host>:<port>/<database>`. Tên cơ sở dữ liệu lấy từ `POSTGRES_DB`.
+
+| Nơi chạy Spring Boot | Địa chỉ | URL với giá trị mẫu |
+|---|---|---|
+| Máy phát triển | `127.0.0.1` và `POSTGRES_PORT` | `jdbc:postgresql://127.0.0.1:5432/campusbook` |
+| Container cùng mạng Compose | Tên dịch vụ `postgres` và cổng nội bộ `5432` | `jdbc:postgresql://postgres:5432/campusbook` |
+
+Trong container backend, `localhost` trỏ về chính container đó. Compose chỉ công bố cổng trên IPv4 loopback của máy phát triển.
+
+## Dừng hệ thống
+
+Nhấn `Ctrl+C` và chờ Spring Boot dừng trước khi dừng PostgreSQL. Từ thư mục gốc dùng `docker compose stop postgres` để giữ dữ liệu.
+
+| Lệnh | Khi sử dụng |
+|---|---|
+| `docker compose stop` | Dừng cuối phiên, giữ container và dữ liệu |
+| `docker compose start` | Chạy lại container đã dừng |
+| `docker compose restart` | Khởi động lại container với cấu hình cũ |
+| `docker compose down` | Gỡ container và mạng dự án, giữ volume |
+| `docker compose up -d` | Tạo lại sau khi gỡ, chạy lại sau khi mở Docker hoặc áp dụng cấu hình mới |
+
+Chính sách `restart: "no"` giúp tránh tự chạy PostgreSQL khi mở Docker.
+
+### Lưu trữ dữ liệu
+
+Docker quản lý volume có tên `postgres_data` bên ngoài Git. Với project mặc định `campusbook`, Docker gắn `campusbook_postgres_data` vào `/var/lib/postgresql/data` của PostgreSQL 17. Dừng, khởi động lại hoặc gỡ container vẫn giữ dữ liệu. Dùng lại cùng project và volume khi tạo container mới.
+
+Image chỉ dùng ba biến khởi tạo khi thư mục dữ liệu trống. Đổi tên database, tài khoản hoặc mật khẩu trong `.env` không sửa dữ liệu đã lưu. Muốn đổi mật khẩu, đăng nhập bằng tài khoản hiện có, chạy `\password` trong `psql`, cập nhật `.env` rồi chạy `docker compose up -d`.
+
+**Cảnh báo mất dữ liệu** — Xóa volume hoặc thêm `-v` vào lệnh `down` sẽ xóa dữ liệu trong volume. Hãy sao lưu trước khi thay đổi nơi lưu hoặc nâng phiên bản lớn của PostgreSQL. Nâng phiên bản lớn cần kế hoạch chuyển dữ liệu.
+
 ## Xử lý lỗi thường gặp
 
 - **Sai phiên bản Java** — Đặt `JAVA_HOME` trỏ đến thư mục JDK 21 và đưa thư mục `bin` của JDK đó lên đầu `PATH`. Kiểm tra lại bằng Wrapper. Trên macOS, nếu hệ thống đã nhận diện JDK 21, chạy trong phiên hiện tại
@@ -106,141 +332,22 @@ Sau khi dừng ứng dụng, dùng `Remove-Item Env:SERVER_PORT` để bỏ giá
 - **Cổng 8080 đang bận** — Chọn cổng trống bằng `SERVER_PORT`.
 - **Lỗi tải thư viện lần đầu** — Kiểm tra Internet, DNS, proxy và quyền truy cập `repo.maven.apache.org`, sau đó chạy lại lệnh bị lỗi.
 
-## Thiết lập PostgreSQL bằng Docker Compose
-
-### 1. Yêu cầu môi trường
-
-Cần Docker Engine hoặc runtime tương thích, Docker CLI và Docker Compose V2. Dùng `psql` trong image chính thức `postgres:17.12`, không cần cài PostgreSQL trên máy. Backend ở #4 vẫn chạy độc lập. Chạy các lệnh bên dưới từ thư mục gốc của dự án, ngoài thư mục `backend/`.
-
-### 2. Kiểm tra Docker
-
-```sh
-docker --version
-docker compose version
-docker info
-```
-
-Hai lệnh đầu kiểm tra công cụ dòng lệnh. Khi daemon sẵn sàng, `docker info` hiển thị thông tin phần Server mà không báo lỗi kết nối. Kiểm tra `docker context ls` để chắc chắn đang dùng Docker cục bộ.
-
-### 3. Tạo tệp môi trường
-
-**Chỉ sao chép khi chưa có `.env`** để tránh ghi đè cấu hình hiện tại.
-
-macOS/Linux
-
-```sh
-if [ ! -e .env ]; then
-  (umask 077 && cp -n .env.example .env)
-fi
-```
-
-Windows PowerShell
-
-```powershell
-if (-not (Test-Path -LiteralPath .env)) {
-    Copy-Item .env.example .env
-}
-```
-
-Mở `.env` bằng trình soạn thảo và **thay mật khẩu mẫu trước khi khởi động**. Dùng mật khẩu ngẫu nhiên riêng cho máy này, ví dụ chuỗi hex do trình quản lý mật khẩu sinh. Compose chỉ kiểm tra giá trị khác rỗng. Không commit `.env` hay chia sẻ đầu ra của `docker compose config` khi thiếu `--quiet`.
-
-| Biến | Mục đích | Giá trị mẫu | Bắt buộc | Khi thiếu hoặc rỗng |
-|---|---|---|---|---|
-| `POSTGRES_DB` | Cơ sở dữ liệu ban đầu | `campusbook` | Có | Compose báo lỗi |
-| `POSTGRES_USER` | Tài khoản quản trị ban đầu | `campusbook` | Có | Compose báo lỗi |
-| `POSTGRES_PASSWORD` | Mật khẩu tài khoản trên | `replace_with_your_local_password` | Có | Compose báo lỗi |
-| `POSTGRES_PORT` | Cổng trên máy phát triển | `5432` | Không | Dùng `5432` |
-
-Compose thay `${...}` bằng giá trị từ shell hoặc `.env` trước khi tạo container. Biến trong shell được ưu tiên. Mục `environment` truyền ba biến khởi tạo vào container. Trong healthcheck, `$$` giữ lại một dấu `$` để shell trong container đọc đúng tên tài khoản và cơ sở dữ liệu khi chạy.
-
-### 4. Khởi động PostgreSQL
-
-```sh
-docker compose config --quiet
-docker compose up -d
-docker compose ps
-```
-
-Nếu kiểm tra cấu hình báo lỗi, sửa trước khi chạy tiếp. Lần đầu Docker tải image và tạo volume. Chờ dịch vụ `postgres` chuyển sang `Up ... (healthy)`.
-
-### 5. Kiểm tra trạng thái
-
-```sh
-docker compose ps
-docker compose logs --tail=50 postgres
-```
-
-- **Running (Up)** — Tiến trình đang chạy, có thể vẫn đang khởi tạo.
-- **Starting** — Docker đang chờ kết quả kiểm tra ban đầu.
-- **Healthy** — `pg_isready` báo máy chủ nhận kết nối TCP tại `127.0.0.1:5432` trong container. Dùng TCP để tránh báo sẵn sàng khi máy chủ tạm chỉ mở Unix socket. Cần truy vấn riêng để xác minh đăng nhập.
-- **Unhealthy** — Nhiều lần kiểm tra thất bại liên tiếp. Xem log trước khi khởi động lại.
-- **Exited** — Container đã dừng. Dùng `docker compose ps -a` để xem cả container đã thoát.
-
-### 6. Kết nối PostgreSQL bằng psql
-
-Trên macOS/Linux và PowerShell, chạy lệnh sau để dùng Unix socket trong container.
-
-```sh
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-```
-
-Trong `psql`, chạy từng dòng và thoát bằng `\q`.
-
-```sql
-SELECT 1;
-SELECT version();
-SELECT current_database();
-SELECT current_user;
-\q
-```
-
-Để kiểm tra mật khẩu qua TCP, thêm `-h postgres -W` sau `psql` và nhập mật khẩu khi được hỏi.
-
-### 7. Thông tin kết nối cho backend trong tương lai
-
-Mẫu URL JDBC là `jdbc:postgresql://<host>:<port>/<database>`. Tên cơ sở dữ liệu lấy từ `POSTGRES_DB`.
-
-| Nơi chạy Spring Boot | Địa chỉ | URL với giá trị mẫu |
-|---|---|---|
-| Máy phát triển | `127.0.0.1` và `POSTGRES_PORT` | `jdbc:postgresql://localhost:5432/campusbook` |
-| Container cùng mạng Compose | Tên dịch vụ `postgres` và cổng nội bộ `5432` | `jdbc:postgresql://postgres:5432/campusbook` |
-
-Trong container backend, `localhost` trỏ về chính container đó. Compose chỉ công bố cổng trên IPv4 loopback của máy phát triển.
-
-### 8. Dừng và khởi động lại
-
-| Lệnh | Khi sử dụng |
-|---|---|
-| `docker compose stop` | Dừng cuối phiên, giữ container và dữ liệu |
-| `docker compose start` | Chạy lại container đã dừng |
-| `docker compose restart` | Khởi động lại container với cấu hình cũ |
-| `docker compose down` | Gỡ container và mạng dự án, giữ volume |
-| `docker compose up -d` | Tạo lại sau khi gỡ, chạy lại sau khi mở Docker hoặc áp dụng cấu hình mới |
-
-Chính sách `restart: "no"` giúp tránh tự chạy PostgreSQL khi mở Docker.
-
-### 9. Lưu trữ dữ liệu
-
-Docker quản lý volume có tên `postgres_data` bên ngoài Git. Với project mặc định `campusbook`, Docker gắn `campusbook_postgres_data` vào `/var/lib/postgresql/data` của PostgreSQL 17. Dừng, khởi động lại hoặc gỡ container vẫn giữ dữ liệu. Dùng lại cùng project và volume khi tạo container mới.
-
-Image chỉ dùng ba biến khởi tạo khi thư mục dữ liệu trống. Đổi tên database, tài khoản hoặc mật khẩu trong `.env` không sửa dữ liệu đã lưu. Muốn đổi mật khẩu, đăng nhập bằng tài khoản hiện có, chạy `\password` trong `psql`, cập nhật `.env` rồi chạy `docker compose up -d`.
-
-**Cảnh báo mất dữ liệu** — Xóa volume hoặc thêm `-v` vào lệnh `down` sẽ xóa dữ liệu trong volume. Hãy sao lưu trước khi thay đổi nơi lưu hoặc nâng phiên bản lớn của PostgreSQL. Nâng phiên bản lớn cần kế hoạch chuyển dữ liệu.
-
-### 10. Xử lý lỗi thường gặp
-
 - **Không kết nối được daemon** — Mở Docker Desktop hoặc khởi động runtime cục bộ, kiểm tra context rồi chạy lại `docker info`.
 - **Thiếu Compose** — Kiểm tra `docker compose version` và chọn plugin Compose V2 phù hợp với hệ điều hành.
 - **Cổng 5432 đã dùng** — Giữ nguyên dịch vụ đang chạy. Đặt `POSTGRES_PORT=5433` trong `.env` nếu 5433 còn trống, chạy lại `docker compose up -d` và đổi cổng cho ứng dụng trên máy. Cổng trong mạng Compose vẫn là 5432.
-- **Thiếu tệp hoặc biến sai** — Làm theo mục 3, kiểm tra biến trùng tên trong shell, dùng cổng số từ 1 đến 65535 và chạy `docker compose config --quiet`.
-- **Sai mật khẩu hoặc database không tồn tại** — Kiểm tra đúng host, cổng và volume. Dùng tài khoản ban đầu kết nối tới database `postgres`, xem `\du` và `\l` trong `psql`. Khôi phục cấu hình tương ứng với volume cũ theo mục 9.
-- **Unhealthy kéo dài** — Xem log ở mục 5, kiểm tra quyền ghi, phiên bản dữ liệu và dung lượng Docker.
+- **Thiếu tệp hoặc biến sai** — Làm theo mục 2, kiểm tra biến trùng tên trong shell, dùng cổng số từ 1 đến 65535 và chạy `docker compose config --quiet`.
+- **Sai mật khẩu hoặc database không tồn tại** — Kiểm tra đúng host, cổng và volume. Dùng tài khoản ban đầu kết nối tới database `postgres`, xem `\du` và `\l` trong `psql`. Khôi phục cấu hình tương ứng với volume cũ theo phần lưu trữ dữ liệu.
+- **Unhealthy kéo dài** — Xem log ở phần kiểm tra trạng thái, kiểm tra quyền ghi, phiên bản dữ liệu và dung lượng Docker.
 - **Image không tương thích** — Kiểm tra kiến trúc Server trong `docker info` và nền tảng của tag chính thức. Dùng Linux containers, tránh ép kiến trúc hoặc đổi phiên bản lớn trên volume cũ.
 - **Hết dung lượng** — Kiểm tra ổ đĩa máy và `docker system df`. Tăng dung lượng khả dụng cho Docker trước khi thử lại, giữ nguyên volume dữ liệu.
-
-### 11. Phạm vi hiện tại
-
-Issue #5 chỉ cung cấp PostgreSQL cục bộ. Cấu hình datasource Spring Boot, driver JDBC, Spring Data JPA, Flyway, ánh xạ entity, tạo lược đồ, xác thực người dùng ứng dụng và API nghiệp vụ thuộc các bước sau.
+- **Connection refused hoặc sai cổng** — Đối chiếu `docker compose port postgres 5432` với `POSTGRES_HOST` và `POSTGRES_PORT`. Kiểm tra trạng thái healthy và nạp lại biến.
+- **Maven không kết nối được hoặc thiếu biến** — Compose không xuất biến cho Maven. Chạy lại bước 4 trong đúng Terminal, kiểm tra đường dẫn `../.env` và biến ghi đè từ IDE. Không in mật khẩu.
+- **Password authentication failed** — Kiểm tra đăng nhập TCP và thông tin khởi tạo volume. Đổi riêng tệp môi trường không đổi mật khẩu trong PostgreSQL.
+- **Flyway migration failed** — Đọc lỗi SQL đầu tiên, kiểm tra quyền, thứ tự phụ thuộc và lịch sử. Thử bản sửa trên database mới cô lập trước khi áp dụng.
+- **Checksum mismatch** — Khôi phục đúng tệp đã phát hành từ Git, đưa thay đổi vào phiên bản tiếp theo. Không sửa trực tiếp lịch sử.
+- **Unsupported Database** — Kiểm tra phiên bản PostgreSQL và `./mvnw dependency:tree`. Cần module `flyway-database-postgresql` cùng phiên bản với `flyway-core`.
+- **Hibernate schema validation failed** — So sánh bảng, cột và kiểu dữ liệu với entity và các migration đã chạy. Bổ sung migration khi cần, giữ chế độ validate.
+- **Schema có bảng lạ hoặc thiếu lịch sử** — Dừng ứng dụng, kiểm tra database, schema và volume, sao lưu và xác định nguồn dữ liệu trước khi xử lý. Không tự baseline hay xóa dữ liệu.
 
 ## Tài liệu dự án
 
