@@ -1,0 +1,110 @@
+name: CampusBook Backend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build and Test Backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    # Chỉ dùng cho PostgreSQL tạm thời của job này.
+    env: &postgres
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: '5432'
+      POSTGRES_DB: campusbook_test
+      POSTGRES_USER: campusbook_ci
+      POSTGRES_PASSWORD: ci_test_password
+
+    services:
+      postgres:
+        image: postgres:17.12
+        env: *postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U campusbook_ci -d campusbook_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Kiểm tra Java và Maven Wrapper
+        run: |
+          java -version
+          ./mvnw --version
+
+      - name: Biên dịch, kiểm thử và đóng gói
+        id: build
+        env:
+          MAVEN_ARGS: -DfailIfNoTests=true
+        run: ./mvnw -B -ntp clean verify
+
+      - name: Lưu báo cáo kiểm thử
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-reports
+          path: |
+            backend/target/surefire-reports/
+            backend/target/failsafe-reports/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Tổng hợp kết quả kiểm thử
+        if: always()
+        working-directory: .
+        env:
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          print(f"### Maven · {os.environ['BUILD']}\n")
+          total = failed = errors = skipped = 0
+          for plugin in ("surefire", "failsafe"):
+              for report in Path(f"backend/target/{plugin}-reports").glob("TEST-*.xml"):
+                  suite = ElementTree.parse(report).getroot()
+                  total += int(suite.attrib["tests"])
+                  failed += int(suite.attrib["failures"])
+                  errors += int(suite.attrib["errors"])
+                  skipped += int(suite.attrib["skipped"])
+          if not total:
+              print("Chưa có kết quả kiểm thử. Xem bước lỗi đầu tiên trong nhật ký.")
+          else:
+              passed = total - failed - errors - skipped
+              print("| Tổng | Đạt | Thất bại | Lỗi | Bỏ qua |")
+              print("|---|---|---|---|---|")
+              print(f"| {total} | {passed} | {failed} | {errors} | {skipped} |")
+          if os.environ["BUILD"] == "success" and total == skipped:
+              raise SystemExit("Không có kiểm thử nào được thực thi.")
+          PY
