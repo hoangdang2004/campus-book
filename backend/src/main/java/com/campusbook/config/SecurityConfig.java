@@ -32,15 +32,17 @@ class SecurityConfig {
 	SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper mapper) throws Exception {
 		var registration = PathPatternRequestMatcher.withDefaults()
 				.matcher(HttpMethod.POST, "/api/v1/auth/register");
+		var login = PathPatternRequestMatcher.withDefaults()
+				.matcher(HttpMethod.POST, "/api/v1/auth/login");
 		return http
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.formLogin(AbstractHttpConfigurer::disable)
 				.httpBasic(AbstractHttpConfigurer::disable)
 				.logout(AbstractHttpConfigurer::disable)
-				// Đăng ký không dùng cookie xác thực và không tạo phiên.
-				.csrf(csrf -> csrf.ignoringRequestMatchers(registration))
+				// Hai POST công khai không dùng cookie xác thực.
+				.csrf(csrf -> csrf.ignoringRequestMatchers(registration, login))
 				.authorizeHttpRequests(requests -> requests
-						.requestMatchers(registration).permitAll()
+						.requestMatchers(registration, login).permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(errors -> errors
 						.authenticationEntryPoint((request, response, cause) -> unauthorized(response, mapper))

@@ -6,7 +6,7 @@ CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình 
 
 ## Trạng thái dự án
 
-Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Hai mô-đun `user` và `auth` trong cùng một JAR đã có ánh xạ JPA cho tài khoản, vai trò và phiên làm mới. Kiểm thử tích hợp chạy trên PostgreSQL thật. API đăng ký USER đã dùng Spring Security và BCrypt. Đăng nhập, cấp token và xoay vòng phiên thuộc các bước tiếp theo.
+Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Hai mô-đun `user` và `auth` trong cùng một JAR đã có ánh xạ JPA cho tài khoản, vai trò và phiên làm mới. Kiểm thử tích hợp chạy trên PostgreSQL thật. API đăng ký USER đã dùng Spring Security và BCrypt. API đăng nhập đã cấp JWT và refresh token cho USER và ADMIN, có giới hạn số lần thử. Kiểm tra Bearer trên tài nguyên được bảo vệ thuộc #10, làm mới và đăng xuất thuộc #11.
 
 ## Công nghệ sử dụng
 
@@ -99,7 +99,7 @@ Mở `.env` bằng trình soạn thảo và **thay mật khẩu mẫu trước k
 | `POSTGRES_HOST` | Máy chủ JDBC | `127.0.0.1` | Không | Dùng `127.0.0.1` |
 | `SERVER_PORT` | Cổng HTTP | `8081` | Không | Dùng `8080` |
 
-Giữ bốn dòng của mẫu theo dạng `KEY=value` với xuống dòng LF, không dùng dấu nháy, khoảng trắng quanh dấu bằng, chú thích cuối dòng hay nội suy biến. Dùng chữ, số và dấu gạch dưới cho tên, mật khẩu ngẫu nhiên dạng hex và cổng dạng số. Bỏ hẳn biến tùy chọn nếu muốn dùng mặc định. Đặt hai biến cuối trực tiếp trong phiên Terminal khi cần.
+Giữ các dòng của mẫu theo dạng `KEY=value` với xuống dòng LF, không dùng dấu nháy, khoảng trắng quanh dấu bằng, chú thích cuối dòng hay nội suy biến. Dùng chữ, số và dấu gạch dưới cho tên, mật khẩu ngẫu nhiên dạng hex và cổng dạng số. Bỏ hẳn biến tùy chọn nếu muốn dùng mặc định. Đặt hai biến cuối trực tiếp trong phiên Terminal khi cần.
 
 Compose thay `${...}` bằng giá trị từ shell hoặc `.env` trước khi tạo container. Biến trong shell được ưu tiên. Mục `environment` truyền ba biến khởi tạo vào container. Trong healthcheck, `$$` giữ lại một dấu `$` để shell trong container đọc đúng tên tài khoản và cơ sở dữ liệu khi chạy.
 
@@ -144,7 +144,7 @@ cd backend
 unset POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD POSTGRES_PORT
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
-    POSTGRES_DB=*|POSTGRES_USER=*|POSTGRES_PASSWORD=*|POSTGRES_PORT=*) export "$line" ;;
+    POSTGRES_DB=*|POSTGRES_USER=*|POSTGRES_PASSWORD=*|POSTGRES_PORT=*|JWT_*=*|LOGIN_*=*) export "$line" ;;
   esac
 done < ../.env
 if [ -n "$POSTGRES_DB" ] && [ -n "$POSTGRES_USER" ] && [ -n "$POSTGRES_PASSWORD" ]; then
@@ -164,7 +164,7 @@ javac -version
 cd backend
 Remove-Item Env:POSTGRES_DB, Env:POSTGRES_USER, Env:POSTGRES_PASSWORD, Env:POSTGRES_PORT -ErrorAction SilentlyContinue
 Get-Content -LiteralPath ..\.env | ForEach-Object {
-    if ($_ -cmatch '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_PORT)=(.+)$') {
+    if ($_ -cmatch '^(POSTGRES_DB|POSTGRES_USER|POSTGRES_PASSWORD|POSTGRES_PORT|JWT_[A-Z_]+|LOGIN_[A-Z_]+)=(.+)$') {
         [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
     }
 }
@@ -174,7 +174,35 @@ if (!$env:POSTGRES_DB -or !$env:POSTGRES_USER -or !$env:POSTGRES_PASSWORD) {
 .\mvnw.cmd --version
 ```
 
-Hai cách trên chỉ đọc bốn khóa của mẫu, không thực thi nội dung tệp. Chỉ chuyển sang bước 5 khi Wrapper báo Java 21. Khi đổi `.env`, làm lại từ bước 3.
+Hai cách trên đọc cấu hình PostgreSQL, JWT và đăng nhập, không thực thi nội dung tệp. Chỉ chuyển sang bước 5 khi Wrapper báo Java 21. Khi đổi `.env`, làm lại từ bước 3.
+
+### Khóa ký và cấu hình đăng nhập
+
+Trước khi chạy **ứng dụng**, cung cấp `JWT_SECRET` riêng, Base64 chuẩn của ít nhất 32 byte ngẫu nhiên. Giá trị trống trong mẫu chỉ để đánh dấu. Thiếu khóa, sai Base64, khóa quá ngắn hoặc chỉ lặp một byte đều làm ứng dụng dừng khởi động. Kiểm tra này không thể xác nhận nguồn ngẫu nhiên. Không dùng mật khẩu làm khóa. Không đưa khóa vào Git, dòng lệnh Java hay log.
+
+Có thể tạo khóa phát triển ngay trong phiên sau bước 4, không in ra terminal. Khóa mới làm JWT đã ký bằng khóa cũ mất hiệu lực khi kiểm tra chữ ký.
+
+```sh
+export JWT_SECRET="$(openssl rand -base64 32)"
+```
+
+```powershell
+$bytes = New-Object byte[] 32
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:JWT_SECRET = [Convert]::ToBase64String($bytes)
+```
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `JWT_SECRET` | Bắt buộc khi chạy ứng dụng | Khóa HS256 mã hóa Base64 |
+| `JWT_ISSUER` | `campusbook` | Nơi phát hành, không để trống |
+| `JWT_ACCESS_TOKEN_TTL` | `15m` | Hạn JWT |
+| `JWT_REFRESH_TOKEN_TTL` | `7d` | Hạn phiên |
+| `LOGIN_MAX_ATTEMPTS` | `5` | Ngưỡng thất bại, số nguyên dương |
+| `LOGIN_ATTEMPT_WINDOW` | `15m` | Cửa sổ đếm từ lần sai đầu |
+| `LOGIN_BLOCK_DURATION` | `15m` | Thời gian chặn kể từ lần sai chạm ngưỡng |
+
+Ghi rõ đơn vị `s`, `m`, `h` hoặc `d`. Thời lượng phải tương ứng số giây nguyên từ 1 đến 2147483647. Đây là các giá trị khởi đầu có thể điều chỉnh cho MVP.
 
 ### 5. Chạy kiểm thử và khởi động
 
@@ -198,7 +226,7 @@ Chờ log xuất hiện `Tomcat started on port 8080` và `Started CampusBookApp
 
 ## Đăng ký tài khoản USER
 
-Gửi `POST /api/v1/auth/register` với `Content-Type: application/json`. Spring Security chỉ mở phương thức và đường dẫn này cho khách. Các đường dẫn khác yêu cầu xác thực, kể cả GET trên cùng URL. Ứng dụng không lưu phiên đăng nhập trên máy chủ, không tạo tài khoản mặc định, không bật trang đăng nhập, HTTP Basic hay bộ lọc đăng xuất. Chỉ POST đăng ký được miễn CSRF vì thao tác này không dùng cookie xác thực và không đăng nhập người dùng. Các đường dẫn khác vẫn được bảo vệ CSRF.
+Gửi `POST /api/v1/auth/register` với `Content-Type: application/json`. Spring Security mở hai POST đăng ký và đăng nhập cho khách. Các đường dẫn khác yêu cầu xác thực, kể cả GET trên cùng URL. Ứng dụng không tạo HTTP session, không tạo tài khoản mặc định, không bật trang đăng nhập, HTTP Basic hay bộ lọc đăng xuất. Hai POST này được miễn CSRF vì không dùng cookie xác thực. Các đường dẫn khác vẫn được bảo vệ CSRF.
 
 Chỉ nhận đúng ba trường chuỗi bắt buộc. Trường lạ, trường lặp và mọi yêu cầu tự gán quyền, kể cả USER, đều bị từ chối.
 
@@ -235,7 +263,7 @@ Ví dụ phản hồi **201 Created** với ID do PostgreSQL cấp
 {"id":1,"email":"student@example.com","displayName":"Hoàng Minh Đăng","roles":["USER"]}
 ```
 
-`auth` băm mật khẩu bằng BCrypt. `user` chỉ lưu chuỗi đã băm, tạo tài khoản ACTIVE và gán đúng một quyền USER có sẵn trong cùng giao dịch. Nếu ghi quyền thất bại, toàn bộ giao dịch bị hủy. Khi hai yêu cầu hợp lệ cùng đăng ký một email mới, ràng buộc duy nhất của PostgreSQL bảo đảm một phản hồi 201 và một phản hồi 409. Đăng ký không cấp token. Đăng nhập, JWT, làm mới phiên, đăng xuất và xác minh email thuộc các bước sau.
+`auth` băm mật khẩu bằng BCrypt. `user` chỉ lưu chuỗi đã băm, tạo tài khoản ACTIVE và gán đúng một quyền USER có sẵn trong cùng giao dịch. Nếu ghi quyền thất bại, toàn bộ giao dịch bị hủy. Khi hai yêu cầu hợp lệ cùng đăng ký một email mới, ràng buộc duy nhất của PostgreSQL bảo đảm một phản hồi 201 và một phản hồi 409. Đăng ký không cấp token.
 
 Ví dụ phản hồi **409 Conflict**
 
@@ -252,6 +280,59 @@ Ví dụ phản hồi **409 Conflict**
 | 500 | REGISTRATION_FAILED | Thiếu vai trò USER hoặc lỗi nội bộ khi đăng ký |
 
 Sau khi chuẩn bị PostgreSQL kiểm thử và JDK 21 theo bước 4–5, chạy `./mvnw -B -ntp clean verify` từ `backend/`. Để chạy riêng kiểm thử đăng ký, dùng `./mvnw -B -ntp test '-Dtest=Registration*Tests'`. MockMvc chạy qua Spring Security. Các yêu cầu đồng thời dùng giao dịch riêng và kiểm thử dọn tài khoản theo email ngẫu nhiên đã tạo.
+
+## Đăng nhập và cấp token
+
+Gửi `POST /api/v1/auth/login` dạng JSON chỉ gồm hai chuỗi `email` và `password`. Email theo quy tắc đăng ký. Mật khẩu giữ nguyên, không được trống hoặc toàn khoảng trắng, tối đa 72 byte UTF-8. Giới hạn tối thiểu 8 ký tự áp dụng lúc đăng ký. Trường lặp, trường lạ như `id` hoặc `roles` và giá trị sai kiểu đều trả 400.
+
+Chạy sau ví dụ đăng ký ở trên. Các lệnh chỉ in mã HTTP để tránh lộ token. Khi triển khai, dùng HTTPS và giữ kín nội dung phản hồi.
+
+```sh
+login_url=http://localhost:8080/api/v1/auth/login
+campus_login() {
+  curl -sS -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -d "$1" "$login_url"
+}
+# 200
+campus_login '{"email":"  STUDENT@example.com ","password":"ExamplePass123!"}'
+# 401 sai mật khẩu
+campus_login '{"email":"student@example.com","password":"WrongPass123!"}'
+# 401 email chưa đăng ký
+campus_login '{"email":"missing@example.org","password":"ExamplePass123!"}'
+# 400
+campus_login '{"email":"invalid","password":"ExamplePass123!"}'
+# Với email mới và cấu hình mặc định, năm lần 401 rồi 429
+for i in 1 2 3 4 5 6; do
+  campus_login '{"email":"limit@example.org","password":"WrongPass123!"}'
+done
+```
+
+Phản hồi **200 OK** kèm `Cache-Control: no-store`. Hai giá trị dưới đây chỉ là chỗ giữ chỗ.
+
+```json
+{"accessToken":"<JWT>","refreshToken":"<refresh-token>","tokenType":"Bearer","expiresIn":900}
+```
+
+Spring Security chuyển yêu cầu qua controller. `AuthenticationManager` gọi `LoginProvider` đối chiếu BCrypt ngoài giao dịch ghi. Email chưa tồn tại vẫn qua một lần đối chiếu BCrypt. Sau đó `user` khóa tài khoản, kiểm tra lại ID, email, giá trị băm, trạng thái ACTIVE và đọc quyền hiện tại dưới khóa. Tài khoản phải có ít nhất một quyền USER hoặc ADMIN. Giao dịch lưu phiên và ký JWT phải hoàn tất trước khi trả kết quả. Lỗi ký hủy cả dòng phiên đã ghi.
+
+- **Access token** do Spring Security JOSE với Nimbus ký HS256. Nội dung đọc được, chỉ gồm `sub` (ID dạng chuỗi), `roles`, `iss`, `jti` duy nhất, `iat` và `exp`. `expiresIn` là số giây từ `iat` đến `exp`. Không lưu JWT trong PostgreSQL. #10 sẽ kiểm tra Bearer và phân quyền.
+- **Refresh token** gồm 32 byte từ SecureRandom, mã hóa Base64 URL-safe bỏ padding. Chỉ gửi chuỗi gốc một lần. Lưu SHA-256 trên các byte UTF-8 của chính chuỗi đã gửi vào `token_hash BYTEA` dài 32 byte, cùng ID chủ, thời điểm tạo, hạn và `revoked_at` ban đầu NULL. Đăng nhập mới giữ nguyên các phiên khác. #11 sẽ bổ sung làm mới, xoay vòng và đăng xuất.
+
+### Giới hạn và lỗi đăng nhập
+
+Đếm riêng theo `lower(btrim(email))` trên PostgreSQL, cả email chưa đăng ký. Không dùng IP hoặc tin tiêu đề chuyển tiếp. Năm lần thất bại trong cửa sổ cố định 15 phút đều trả 401. Ngay sau lần thứ năm, mọi lần thử kể cả đúng mật khẩu trả 429 trong 15 phút. Yêu cầu bị chặn không kéo dài hạn. Thành công xóa bộ đếm sau khi giao dịch hoàn tất. Lỗi 400 và 500 không tăng bộ đếm.
+
+Bộ đếm nằm trong RAM của từng tiến trình và mất khi khởi động lại. 256 nhóm khóa, mỗi nhóm tối đa 128 email. Các yêu cầu cùng nhóm chạy tuần tự. Mỗi lượt dọn mục hết hạn trong nhóm. Khi đầy, email mới nhận 429 cho đến khi có chỗ. Cơ chế này có thể chặn tạm người dùng hợp lệ, không ngăn được việc thử nhiều email và không chia sẻ giữa nhiều máy.
+
+Lỗi gồm hai trường như `{"code":"INVALID_CREDENTIALS","message":"Email hoặc mật khẩu không chính xác."}`.
+
+| HTTP | code | Trường hợp |
+|---|---|---|
+| 400 | VALIDATION_ERROR | JSON hoặc dữ liệu sai |
+| 401 | INVALID_CREDENTIALS | Sai email, sai mật khẩu, bị khóa hoặc không đủ điều kiện |
+| 429 | LOGIN_RATE_LIMIT_EXCEEDED | Đang bị chặn, xem `Retry-After` theo giây |
+| 500 | LOGIN_FAILED | Lỗi nội bộ, không trả token |
+
+Tại `backend/`, dùng JDK 21 và PostgreSQL kiểm thử riêng với các biến `POSTGRES_*` như CI. Chạy `./mvnw -B -ntp test '-Dtest=Login*Tests'` hoặc `./mvnw -B -ntp clean verify`. Cấu hình trong `src/test/resources` sinh khóa ngẫu nhiên riêng khi chạy test, không cần `.env` hay bí mật CI và không đóng gói trong JAR ứng dụng.
 
 ## Tích hợp liên tục cho backend
 
