@@ -82,10 +82,9 @@ class SecurityConfig {
 	private void unauthorized(HttpServletRequest request, HttpServletResponse response, ObjectMapper mapper)
 			throws IOException {
 		String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-		if (header == null || header.regionMatches(true, 0, "Bearer", 0, 6)) {
-			response.setHeader(HttpHeaders.WWW_AUTHENTICATE,
-					header == null ? "Bearer" : "Bearer error=\"invalid_token\"");
-		}
+		boolean bearer = "Bearer".equalsIgnoreCase(header)
+				|| (header != null && header.regionMatches(true, 0, "Bearer ", 0, 7));
+		response.setHeader(HttpHeaders.WWW_AUTHENTICATE, bearer ? "Bearer error=\"invalid_token\"" : "Bearer");
 		write(response, mapper, 401, new ApiError("UNAUTHORIZED", "Vui lòng đăng nhập."));
 	}
 

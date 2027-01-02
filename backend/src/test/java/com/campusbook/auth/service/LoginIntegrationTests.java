@@ -248,7 +248,19 @@ class LoginIntegrationTests {
 		for (String path : List.of(URL, "/login", "/")) {
 			var response = mvc.perform(get(path).header("Authorization", "Basic dGVzdDp0ZXN0")).andReturn().getResponse();
 			error(response, 401, "UNAUTHORIZED");
-			assertThat(response.getHeader("WWW-Authenticate")).isNull();
+			assertThat(response.getHeader("WWW-Authenticate")).isEqualTo("Bearer");
 		}
+	}
+
+	@Test
+	void challengesUnsupportedSchemesWithoutReportingAnInvalidBearerToken() throws Exception {
+		for (String header : List.of("Digest example", "BearerOther example")) {
+			var response = mvc.perform(post("/").header("Authorization", header)).andReturn().getResponse();
+			error(response, 401, "UNAUTHORIZED");
+			assertThat(response.getHeaders("WWW-Authenticate")).containsExactly("Bearer");
+		}
+		var invalid = mvc.perform(get("/").header("Authorization", "bEaReR invalid")).andReturn().getResponse();
+		error(invalid, 401, "UNAUTHORIZED");
+		assertThat(invalid.getHeaders("WWW-Authenticate")).containsExactly("Bearer error=\"invalid_token\"");
 	}
 }
