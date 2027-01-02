@@ -9,6 +9,8 @@ public interface AccountAccess {
 
 	Optional<Account> findByEmail(String email);
 
+	Optional<Account> findActiveById(long id);
+
 	String normalize(String email);
 
 	Optional<Credentials> credentials(String normalizedEmail);
