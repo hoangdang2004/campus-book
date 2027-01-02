@@ -6,7 +6,7 @@ CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình 
 
 ## Trạng thái dự án
 
-Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Hai mô-đun `user` và `auth` trong cùng một JAR đã có ánh xạ JPA cho tài khoản, vai trò và phiên làm mới. Kiểm thử tích hợp chạy trên PostgreSQL thật. API đăng ký USER đã dùng Spring Security và BCrypt. API đăng nhập đã cấp JWT và refresh token cho USER và ADMIN, có giới hạn số lần thử. Kiểm tra Bearer trên tài nguyên được bảo vệ thuộc #10, làm mới và đăng xuất thuộc #11.
+Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Hai mô-đun `user` và `auth` trong cùng một JAR đã có ánh xạ JPA cho tài khoản, vai trò và phiên làm mới. Kiểm thử tích hợp chạy trên PostgreSQL thật. API đăng ký USER đã dùng Spring Security và BCrypt. API đăng nhập đã cấp JWT và refresh token cho USER và ADMIN, có giới hạn số lần thử. Spring Security đã xác thực Bearer JWT và kiểm tra quyền hiện hành. Làm mới phiên và đăng xuất thuộc #11.
 
 ## Công nghệ sử dụng
 
@@ -226,7 +226,7 @@ Chờ log xuất hiện `Tomcat started on port 8080` và `Started CampusBookApp
 
 ## Đăng ký tài khoản USER
 
-Gửi `POST /api/v1/auth/register` với `Content-Type: application/json`. Spring Security mở hai POST đăng ký và đăng nhập cho khách. Các đường dẫn khác yêu cầu xác thực, kể cả GET trên cùng URL. Ứng dụng không tạo HTTP session, không tạo tài khoản mặc định, không bật trang đăng nhập, HTTP Basic hay bộ lọc đăng xuất. Hai POST này được miễn CSRF vì không dùng cookie xác thực. Các đường dẫn khác vẫn được bảo vệ CSRF.
+Gửi `POST /api/v1/auth/register` với `Content-Type: application/json`. Spring Security mở hai POST đăng ký và đăng nhập cho khách. Các đường dẫn khác yêu cầu xác thực, kể cả GET trên cùng URL. Ứng dụng không tạo HTTP session, không tạo tài khoản mặc định, không bật trang đăng nhập, HTTP Basic hay bộ lọc đăng xuất. Chỉ gọi hai POST này khi chưa đăng nhập và không gửi kèm Bearer.
 
 Chỉ nhận đúng ba trường chuỗi bắt buộc. Trường lạ, trường lặp và mọi yêu cầu tự gán quyền, kể cả USER, đều bị từ chối.
 
@@ -314,7 +314,7 @@ Phản hồi **200 OK** kèm `Cache-Control: no-store`. Hai giá trị dưới �
 
 Spring Security chuyển yêu cầu qua controller. `AuthenticationManager` gọi `LoginProvider` đối chiếu BCrypt ngoài giao dịch ghi. Email chưa tồn tại vẫn qua một lần đối chiếu BCrypt. Sau đó `user` khóa tài khoản, kiểm tra lại ID, email, giá trị băm, trạng thái ACTIVE và đọc quyền hiện tại dưới khóa. Tài khoản phải có ít nhất một quyền USER hoặc ADMIN. Giao dịch lưu phiên và ký JWT phải hoàn tất trước khi trả kết quả. Lỗi ký hủy cả dòng phiên đã ghi.
 
-- **Access token** do Spring Security JOSE với Nimbus ký HS256. Nội dung đọc được, chỉ gồm `sub` (ID dạng chuỗi), `roles`, `iss`, `jti` duy nhất, `iat` và `exp`. `expiresIn` là số giây từ `iat` đến `exp`. Không lưu JWT trong PostgreSQL. #10 sẽ kiểm tra Bearer và phân quyền.
+- **Access token** do Spring Security JOSE với Nimbus ký HS256. Nội dung đọc được, chỉ gồm `sub` (ID dạng chuỗi), `roles`, `iss`, `jti` duy nhất, `iat` và `exp`. `expiresIn` là số giây từ `iat` đến `exp`. Không lưu JWT trong PostgreSQL.
 - **Refresh token** gồm 32 byte từ SecureRandom, mã hóa Base64 URL-safe bỏ padding. Chỉ gửi chuỗi gốc một lần. Lưu SHA-256 trên các byte UTF-8 của chính chuỗi đã gửi vào `token_hash BYTEA` dài 32 byte, cùng ID chủ, thời điểm tạo, hạn và `revoked_at` ban đầu NULL. Đăng nhập mới giữ nguyên các phiên khác. #11 sẽ bổ sung làm mới, xoay vòng và đăng xuất.
 
 ### Giới hạn và lỗi đăng nhập
@@ -333,6 +333,39 @@ Lỗi gồm hai trường như `{"code":"INVALID_CREDENTIALS","message":"Email h
 | 500 | LOGIN_FAILED | Lỗi nội bộ, không trả token |
 
 Tại `backend/`, dùng JDK 21 và PostgreSQL kiểm thử riêng với các biến `POSTGRES_*` như CI. Chạy `./mvnw -B -ntp test '-Dtest=Login*Tests'` hoặc `./mvnw -B -ntp clean verify`. Cấu hình trong `src/test/resources` sinh khóa ngẫu nhiên riêng khi chạy test, không cần `.env` hay bí mật CI và không đóng gói trong JAR ứng dụng.
+
+## Xác thực Bearer JWT và phân quyền
+
+Gửi email và mật khẩu qua HTTPS đến `POST /api/v1/auth/login` theo hướng dẫn trên. Lấy trường `accessToken` từ phản hồi thành công và đặt trong tiêu đề của từng yêu cầu được bảo vệ.
+
+```http
+Authorization: Bearer <ACCESS_TOKEN>
+```
+
+Không đưa token vào URL, nhật ký, Git hoặc ảnh chụp màn hình. Giữ token trong bộ nhớ của ứng dụng khách và tránh lưu lâu dài. Refresh token không dùng để truy cập tài nguyên.
+
+Spring Security Resource Server kiểm tra chữ ký HS256 bằng cùng khóa với bên cấp, đối chiếu `iss` với `JWT_ISSUER` và yêu cầu `sub` là chuỗi ID dương, `jti` không trống, `roles` là danh sách mã vai trò. Thời gian phải thỏa `iat ≤ hiện tại < exp` và `nbf ≤ hiện tại` nếu có. Không cộng thời gian dung sai. Các máy chủ cần đồng bộ đồng hồ.
+
+Sau khi kiểm tra JWT, mô-đun `user` đọc tài khoản ACTIVE cùng vai trò trong một truy vấn PostgreSQL, không lấy mật khẩu hay khóa dòng để ghi. Quyền do máy chủ quyết định ở mỗi yêu cầu. Vai trò mới được cấp hoặc bị thu hồi có hiệu lực từ yêu cầu kế tiếp, kể cả khi JWT cũ còn hạn. Danh sách `roles` trong JWT chỉ phản ánh thời điểm cấp.
+
+| Danh tính | Quyền chung sau xác thực | Giao dịch USER | Quản trị ADMIN |
+|---|---|---|---|
+| GUEST | Không | Không | Không |
+| USER | Có | Có | Không |
+| ADMIN | Có | Không | Có |
+| USER + ADMIN | Có | Có | Có |
+
+Dùng `@PreAuthorize` với `hasRole('USER')`, `hasRole('ADMIN')` hoặc `hasAnyRole('USER', 'ADMIN')`. Mã quyền tương ứng là `ROLE_USER` và `ROLE_ADMIN`. Tầng nghiệp vụ vẫn phải kiểm tra chủ sở hữu, quan hệ và trạng thái tài nguyên theo [ma trận quyền](docs/requirements.md#3-vai-trò-và-phân-quyền), kể cả khi người gọi có cả hai quyền.
+
+| HTTP | Mã JSON | Ý nghĩa |
+|---|---|---|
+| 401 | UNAUTHORIZED | Thiếu hoặc sai Bearer, JWT đến hạn, tài khoản không còn tồn tại, bị khóa hoặc mất hết vai trò hợp lệ |
+| 403 | FORBIDDEN | Đã xác thực nhưng thiếu quyền thao tác |
+| 500 | AUTHENTICATION_FAILED | Lỗi truy vấn tài khoản |
+
+Phản hồi lỗi gồm `code` và `message`. Khi thiếu Bearer hoặc Bearer không hợp lệ, máy chủ trả tiêu đề `WWW-Authenticate` cho Bearer. API hiện không dùng cookie xác thực hoặc phiên HTTP. Resource Server miễn CSRF cho yêu cầu có Bearer trong tiêu đề vì trình duyệt không tự gắn thông tin này. Hai POST công khai cũng được miễn. Các yêu cầu ghi còn lại vẫn chịu kiểm tra CSRF. Cookie CSRF chỉ lưu mã chống giả mạo và không cấp quyền đăng nhập.
+
+Hiện chưa có API nghiệp vụ được bảo vệ. Controller kiểm tra quyền chỉ nằm trong `src/test/java`, được nạp riêng cho `JwtAuthorizationIntegrationTests` và không có trong JAR chạy thật. Tại `backend/` với JDK 21 và PostgreSQL kiểm thử riêng, chạy `./mvnw -B -ntp -Dtest=JwtAuthorizationIntegrationTests test` hoặc `./mvnw -B -ntp clean verify`. Chưa có cơ chế thu hồi từng JWT theo `jti`. Làm mới phiên, xoay vòng refresh token và đăng xuất thuộc #11.
 
 ## Tích hợp liên tục cho backend
 

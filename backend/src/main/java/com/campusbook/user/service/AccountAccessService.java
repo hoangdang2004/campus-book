@@ -34,6 +34,17 @@ class AccountAccessService implements AccountAccess {
 	}
 
 	@Override
+	public Optional<Account> findActiveById(long id) {
+		var roles = db.sql("""
+				SELECT r.code FROM users u
+				JOIN user_roles ur ON ur.user_id = u.id
+				JOIN roles r ON r.id = ur.role_id
+				WHERE u.id = ? AND u.status = 'ACTIVE' AND r.code IN ('USER', 'ADMIN')
+				""").param(id).query(String.class).list();
+		return roles.isEmpty() ? Optional.empty() : Optional.of(new Account(id, true, Set.copyOf(roles)));
+	}
+
+	@Override
 	public String normalize(String email) {
 		return db.sql("SELECT lower(btrim(?))").param(email).query(String.class).single();
 	}
