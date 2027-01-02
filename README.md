@@ -6,7 +6,7 @@ CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình 
 
 ## Trạng thái dự án
 
-Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Hai mô-đun `user` và `auth` trong cùng một JAR đã có ánh xạ JPA cho tài khoản, vai trò và phiên làm mới. Kiểm thử tích hợp chạy trên PostgreSQL thật. API, đăng nhập, cấp token và xoay vòng phiên thuộc các bước tiếp theo.
+Đã hoàn thành đặc tả MVP, thiết kế kiến trúc và ERD. Backend kết nối PostgreSQL qua JDBC và HikariCP. Hai mô-đun `user` và `auth` trong cùng một JAR đã có ánh xạ JPA cho tài khoản, vai trò và phiên làm mới. Kiểm thử tích hợp chạy trên PostgreSQL thật. API đăng ký USER đã dùng Spring Security và BCrypt. Đăng nhập, cấp token và xoay vòng phiên thuộc các bước tiếp theo.
 
 ## Công nghệ sử dụng
 
@@ -38,7 +38,7 @@ CampusBook là nền tảng giúp sinh viên đại học mua bán giáo trình 
 │           ├── DatabaseIntegrationTests.java
 │           ├── MigrationIntegrationTests.java
 │           ├── user/AccountIntegrationTests.java
-│           └── auth/RefreshTokenIntegrationTests.java
+│           └── auth/
 └── docs/
     ├── requirements.md
     ├── architecture.md
@@ -194,7 +194,64 @@ Chạy `./mvnw clean verify` để kiểm thử và đóng gói. Các ca JPA và
 
 ### Kiểm tra ứng dụng
 
-Chờ log xuất hiện `Tomcat started on port 8080` và `Started CampusBookApplication`. Mở `http://localhost:8080/` trong trình duyệt. HTTP 404 là kết quả dự kiến vì chưa có controller cho đường dẫn `/`. Nhấn `Ctrl+C` để dừng trước khi chạy lệnh khác trong cùng cửa sổ.
+Chờ log xuất hiện `Tomcat started on port 8080` và `Started CampusBookApplication`. Mở `http://localhost:8080/` trong trình duyệt. HTTP 401 là kết quả dự kiến vì đường dẫn `/` yêu cầu xác thực. Nhấn `Ctrl+C` để dừng trước khi chạy lệnh khác trong cùng cửa sổ.
+
+## Đăng ký tài khoản USER
+
+Gửi `POST /api/v1/auth/register` với `Content-Type: application/json`. Spring Security chỉ mở phương thức và đường dẫn này cho khách. Các đường dẫn khác yêu cầu xác thực, kể cả GET trên cùng URL. Ứng dụng không lưu phiên đăng nhập trên máy chủ, không tạo tài khoản mặc định, không bật trang đăng nhập, HTTP Basic hay bộ lọc đăng xuất. Chỉ POST đăng ký được miễn CSRF vì thao tác này không dùng cookie xác thực và không đăng nhập người dùng. Các đường dẫn khác vẫn được bảo vệ CSRF.
+
+Chỉ nhận đúng ba trường chuỗi bắt buộc. Trường lạ, trường lặp và mọi yêu cầu tự gán quyền, kể cả USER, đều bị từ chối.
+
+| Trường | Quy tắc |
+|---|---|
+| `email` | Bỏ dấu cách thông thường ở hai đầu trước khi kiểm tra định dạng, tối đa 254 ký tự. PostgreSQL dùng `lower(btrim(email))` theo V1 để kiểm tra trùng và lưu. |
+| `password` | Tối thiểu 8 ký tự Unicode (giả định của #8), tối đa 72 byte UTF-8, không được toàn khoảng trắng. Giữ nguyên hoa thường và mọi khoảng trắng, không cắt mật khẩu. |
+| `displayName` | Bỏ khoảng trắng hai đầu, còn từ 1 đến 100 ký tự Unicode. |
+
+Chạy lần lượt trong cùng terminal với backend đang hoạt động và email ví dụ chưa dùng. Thông tin bên dưới chỉ dành cho thử nghiệm.
+
+```sh
+url=http://localhost:8080/api/v1/auth/register
+
+# 201 — tạo tài khoản
+curl -i "$url" -H 'Content-Type: application/json' -d '{"email":"student@example.com","password":"ExamplePass123!","displayName":"Hoàng Minh Đăng"}'
+
+# 409 — trùng sau chuẩn hóa
+curl -i "$url" -H 'Content-Type: application/json' -d '{"email":"  STUDENT@Example.com  ","password":"ExamplePass123!","displayName":"Sinh viên"}'
+
+# 400 — email sai định dạng
+curl -i "$url" -H 'Content-Type: application/json' -d '{"email":"invalid","password":"ExamplePass123!","displayName":"Sinh viên"}'
+
+# 400 — mật khẩu quá ngắn
+curl -i "$url" -H 'Content-Type: application/json' -d '{"email":"new@example.org","password":"short","displayName":"Sinh viên"}'
+
+# 400 — tự gán ADMIN
+curl -i "$url" -H 'Content-Type: application/json' -d '{"email":"new@example.org","password":"ExamplePass123!","displayName":"Sinh viên","role":"ADMIN"}'
+```
+
+Ví dụ phản hồi **201 Created** với ID do PostgreSQL cấp
+
+```json
+{"id":1,"email":"student@example.com","displayName":"Hoàng Minh Đăng","roles":["USER"]}
+```
+
+`auth` băm mật khẩu bằng BCrypt. `user` chỉ lưu chuỗi đã băm, tạo tài khoản ACTIVE và gán đúng một quyền USER có sẵn trong cùng giao dịch. Nếu ghi quyền thất bại, toàn bộ giao dịch bị hủy. Khi hai yêu cầu hợp lệ cùng đăng ký một email mới, ràng buộc duy nhất của PostgreSQL bảo đảm một phản hồi 201 và một phản hồi 409. Đăng ký không cấp token. Đăng nhập, JWT, làm mới phiên, đăng xuất và xác minh email thuộc các bước sau.
+
+Ví dụ phản hồi **409 Conflict**
+
+```json
+{"code":"EMAIL_ALREADY_EXISTS","message":"Email đã được sử dụng."}
+```
+
+| HTTP | Mã lỗi | Ý nghĩa |
+|---|---|---|
+| 400 | VALIDATION_ERROR | JSON sai, thiếu trường, giá trị sai hoặc trường ngoài hợp đồng |
+| 401 | UNAUTHORIZED | Chưa xác thực trên đường dẫn được bảo vệ |
+| 403 | FORBIDDEN | Đã xác thực nhưng không được phép |
+| 409 | EMAIL_ALREADY_EXISTS | Email đã được sử dụng |
+| 500 | REGISTRATION_FAILED | Thiếu vai trò USER hoặc lỗi nội bộ khi đăng ký |
+
+Sau khi chuẩn bị PostgreSQL kiểm thử và JDK 21 theo bước 4–5, chạy `./mvnw -B -ntp clean verify` từ `backend/`. Để chạy riêng kiểm thử đăng ký, dùng `./mvnw -B -ntp test '-Dtest=Registration*Tests'`. MockMvc chạy qua Spring Security. Các yêu cầu đồng thời dùng giao dịch riêng và kiểm thử dọn tài khoản theo email ngẫu nhiên đã tạo.
 
 ## Tích hợp liên tục cho backend
 
@@ -246,7 +303,7 @@ Sau khi dừng ứng dụng, dùng `Remove-Item Env:SERVER_PORT` để bỏ giá
 Flyway chạy SQL từ `backend/src/main/resources/db/migration/` trước khi Hibernate khởi tạo. Tên `V1__create_account_and_role_tables.sql` gồm tiền tố V, số phiên bản, hai dấu gạch dưới và mô tả.
 
 - `universities` và `majors` cung cấp khóa ngoại cho hồ sơ. Mỗi ngành thuộc một trường. Trigger chặn đổi trường hoặc mã ngành.
-- `users` lưu email đã chuẩn hóa bằng `lower(btrim(...))`, giá trị băm mật khẩu, tên hiển thị, hồ sơ và trạng thái. Khi có ngành phải có trường. Service sau này kiểm tra ngành thuộc đúng trường, định dạng email, tạo BCrypt và cập nhật `updated_at`. Cột `email_verified_at` dành cho bản 1.1.
+- `users` lưu email đã chuẩn hóa bằng `lower(btrim(...))`, giá trị băm mật khẩu, tên hiển thị, hồ sơ và trạng thái. Khi có ngành phải có trường. API đăng ký kiểm tra định dạng email và băm mật khẩu bằng BCrypt. Cột `email_verified_at` dành cho bản 1.1.
 - `roles` có sẵn `USER` và `ADMIN`. Tra theo mã, không giả định ID. `user_roles` dùng khóa ghép để tránh gán trùng. V1 không tạo tài khoản.
 - V2 tạo `refresh_tokens`. Mỗi phiên lưu ID chủ phiên và giá trị băm SHA-256 dạng `BYTEA` duy nhất, dài 32 byte. Bên gọi truyền giá trị đã băm cho `RefreshToken`. Hai chỉ mục riêng trên `user_id` và `expires_at` hỗ trợ tra theo tài khoản và dọn phiên hết hạn.
 
